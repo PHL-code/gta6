@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%}[hidden]{display:none!important}</style>
+<title>Phố Nóng</title>
+<style>
+/* Bố cục: canvas toàn màn hình, HUD ở góc, nút cảm ứng ở đáy */
+:root{--ink:#12202b;--paper:#f6f1e4;--sun:#ffb627;--hot:#ff4d6d;--sea:#2ec4b6;color-scheme:dark}
+html,body{height:100%}
+body{background:var(--ink);color:var(--paper);overflow:hidden;font-family:system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#wrap{position:relative;height:100%}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
+.hud{position:absolute;background:#12202bd9;padding:8px 12px;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums}
+#stat{top:10px;left:10px}#stat b{color:var(--sun);font-size:20px}
+#job{top:10px;right:10px;max-width:46%;text-align:right}
+#msg{left:50%;top:34%;transform:translateX(-50%);font-size:18px;font-weight:700;text-align:center;width:max-content;max-width:85%}
+#start{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#12202bee;text-align:center;padding:16px;z-index:2}
+#start h1{margin:0;font-size:48px;color:var(--sun)}
+#start p{margin:0;max-width:42ch;line-height:1.6}
+button{font:700 16px system-ui,sans-serif;border:0;border-radius:99px;background:var(--hot);color:#fff;padding:12px 26px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--sea)}
+#pad{position:absolute;inset:auto 10px 14px;display:none;justify-content:space-between;align-items:flex-end;pointer-events:none}
+#pad{display:flex}
+#pad small{display:block;font-size:10px;opacity:.7}
+@media (pointer:coarse){#pad small{display:none}}
+#tools{position:absolute;left:10px;top:118px;display:flex;gap:6px}
+#tools button,#close{font-size:13px;padding:8px 12px}
+#hint{left:50%;bottom:150px;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center}
+#help{position:absolute;inset:0;display:grid;place-items:center;background:#12202be6;padding:16px;z-index:3}
+#help section{max-height:100%;overflow:auto;width:min(420px,100%);text-align:center}
+#help h2{margin:0 0 10px;color:var(--sun)}
+#help table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;margin-bottom:14px}
+#help td{padding:6px;border-bottom:1px solid #f6f1e433}
+#pad div{display:grid;grid-template-columns:repeat(3,54px);gap:6px}
+#pad button{pointer-events:auto;height:54px;padding:0;background:#f6f1e433;touch-action:none}
+</style>
+<div id="wrap">
+<canvas id="c3"></canvas>
+<canvas id="c"></canvas>
+<div class="hud" id="stat"></div>
+<div class="hud" id="job"></div>
+<div class="hud" id="msg" hidden></div>
+<div class="hud" id="hint" hidden></div>
+<div id="tools"><button id="helpBtn">? Hướng dẫn</button><button id="mute">Âm: bật</button></div>
+<div id="pad">
+ <div><span></span><button data-k="up" aria-label="Tiến">▲<small>W</small></button><span></span><button data-k="left" aria-label="Trái">◀<small>A</small></button><button data-k="down" aria-label="Lùi">▼<small>S</small></button><button data-k="right" aria-label="Phải">▶<small>D</small></button></div>
+ <div style="grid-template-columns:repeat(2,64px)"><button data-k="use">Xe<small>E</small></button><button data-k="brake">Phanh<small>Cách</small></button><button data-k="run">Chạy<small>Shift</small></button><button data-k="jump">Nhảy<small>J</small></button><button data-k="wave">Vẫy<small>V</small></button><button data-k="dance">Múa<small>B</small></button></div>
+</div>
+<div id="help" hidden><section>
+ <h2>Hướng dẫn</h2>
+ <table>
+  <tr><td>▲ ▼ hoặc W S</td><td>Tiến, lùi</td></tr>
+  <tr><td>◀ ▶ hoặc A D</td><td>Rẽ trái, phải</td></tr>
+  <tr><td>Xe (E)</td><td>Lên xe khi đứng gần, xuống xe khi chạy chậm</td></tr>
+  <tr><td>Phanh (phím cách)</td><td>Dừng xe nhanh</td></tr>
+  <tr><td>Chạy (giữ Shift)</td><td>Chạy bộ, giữ cùng nút tiến</td></tr>
+  <tr><td>Nhảy (J), Vẫy (V)</td><td>Chỉ khi đi bộ</td></tr>
+  <tr><td>Múa (B)</td><td>Bấm để bắt đầu hoặc dừng. Người gần đó sẽ múa theo</td></tr>
+  <tr><td>Giao hàng</td><td>Đến cột sáng vàng lấy hàng, giao ở cột đỏ trước khi hết giờ</td></tr>
+  <tr><td>Truy nã</td><td>Tránh xa cảnh sát vài giây để được xóa</td></tr>
+ </table>
+ <button id="close">Đóng (H)</button>
+</section></div>
+<div id="start">
+ <h1>Phố Nóng 3D</h1>
+ <p>Giao hàng khắp thành phố để kiếm tiền. Đâm người hoặc xe cảnh sát sẽ bị truy nã.</p>
+ <p>WASD hoặc phím mũi tên: di chuyển, lái xe<br>E: lên/xuống xe · Phím cách: phanh<br>Shift: chạy · J: nhảy · V: vẫy tay<br>Điện thoại: dùng nút trên màn hình</p>
+ <button id="go">Bắt đầu chơi</button>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=id=>document.getElementById(id);
+const B=360,R=100,N=8,W=N*B+R; // ô phố, bề rộng đường, số ô, cỡ bản đồ
+const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const blocks=[];
+for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+ const x=i*B+R,y=j*B+R,s=B-R,park=(i*3+j*5)%7===0,houses=[];
+ if(!park)for(let a=0;a<2;a++)for(let b=0;b<2;b++)houses.push({x:x+16+a*(s/2-6),y:y+16+b*(s/2-6),w:s/2-26,h:s/2-26,c:pick(['#e07a5f','#f2cc8f','#81b29a','#8d99ae','#d4a5a5','#6d9dc5'])});
+ blocks.push({x,y,s,park,houses});
+}
+const solid=blocks.flatMap(b=>b.houses);
+function hitWall(x,y,r){
+ if(x<r||y<r||x>W-r||y>W-r)return true;
+ return solid.some(h=>x>h.x-r&&x<h.x+h.w+r&&y>h.y-r&&y<h.y+h.h+r);
+}
+const road=()=> (Math.random()*(N+1)|0)*B+R/2;
+// Xe chạy bên phải theo hướng đi
+function traffic(color,police){
+ const horiz=Math.random()<.5,d=Math.random()<.5?1:-1,line=road(),pos=rnd(60,W-60);
+ return {x:horiz?pos:line-d*22,y:horiz?line+d*22:pos,a:horiz?(d>0?0:Math.PI):d*Math.PI/2,v:0,ai:true,police,color,hp:100,cool:0};
+}
+const walker=()=>{const v=Math.random()<.5,l=road()+pick([-42,42]),p=rnd(40,W-40);return{x:v?l:p,y:v?p:l,a:v?pick([1,-1])*Math.PI/2:pick([0,Math.PI]),down:0,c:pick(['#fff','#ffd166','#ef476f','#06d6a0'])}};
+let P,cars,peds,money,wanted,calm,job,jobs,keys={},running=false,msgT=0,last=0;
+let ac=null,muted=false;
+function beep(f,dur=.1,type='sine',vol=.08,slide=0,delay=0){
+ if(!ac||muted)return;const t=ac.currentTime+delay,o=ac.createOscillator(),v=ac.createGain();
+ o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(f+slide,t+dur);
+ v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(v);v.connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+let party=0;
+function celebrate(){party=1;[523,659,784,1047].forEach((f,i)=>beep(f,.18,'triangle',.1,0,i*.09))}
+function hint(){
+ let t='';
+ if(P.car)t=Math.abs(P.car.v)<60?'Bấm Xe (E) để xuống':'Giữ Phanh (phím cách) để giảm tốc';
+ else if(cars.some(c=>!c.police&&dist(c,P)<55))t='Bấm Xe (E) để lên xe';
+ else if(P.dance)t='Bấm Múa (B) để dừng';
+ if($('hint').textContent!==t)$('hint').textContent=t;$('hint').hidden=!t||!running;
+}
+let paused=false;
+function toggleHelp(){
+ const open=$('help').hidden;if(open){paused=running;running=false;keys={}}else if(paused)running=true;
+ $('help').hidden=!open;
+}
+function say(t){$('msg').textContent=t;$('msg').hidden=false;msgT=2.5}
+function newJob(carry){
+ let t;do{t={x:road(),y:road()}}while(dist(t,P)<700);
+ job={...t,carry,time:carry?Math.ceil(dist(t,P)/90)+12:0};
+}
+function reset(){
+ P={x:B*4+R/2,y:B*4+R/2+40,a:0,car:null,hp:100};
+ cars=[{x:P.x+50,y:P.y-18,a:0,v:0,color:'#ff4d6d',hp:100,cool:0}];
+ for(let i=0;i<34;i++)cars.push(traffic(pick(['#2ec4b6','#ffb627','#f6f1e4','#9b5de5','#4895ef'])));
+ peds=Array.from({length:70},walker);
+ money=0;wanted=0;calm=0;jobs=0;newJob(false);
+}
+function crime(n){
+ const before=wanted;wanted=Math.min(5,wanted+n);calm=0;
+ if(wanted>before)say('Bị truy nã '+'★'.repeat(wanted));
+}
+function use(){
+ if(P.car){
+  const c=P.car;if(Math.abs(c.v)>60){say('Giảm tốc rồi mới xuống xe');return}
+  for(const s of[-1,1,0]){const a=c.a+(s?s*Math.PI/2:Math.PI),r=s?30:40,x=c.x+Math.cos(a)*r,y=c.y+Math.sin(a)*r;
+   if(!hitWall(x,y,8)){P.x=x;P.y=y;c.v=0;P.car=null;return}}
+ }else{
+  const c=cars.filter(c=>!c.police&&dist(c,P)<55).sort((a,b)=>dist(a,P)-dist(b,P))[0];
+  if(!c)return say('Đứng gần một chiếc xe hơn');
+  if(c.ai){c.ai=false;crime(1)}
+  P.car=c;
+ }
+}
+function move(c,dt){
+ const x=c.x+Math.cos(c.a)*c.v*dt,y=c.y+Math.sin(c.a)*c.v*dt;
+ if(hitWall(x,y,14)){const s=Math.abs(c.v);c.v*=-.35;return s}
+ c.x=x;c.y=y;return 0;
+}
+function over(reason){
+ running=false;$('start').hidden=false;
+ $('start').querySelector('p').textContent=`${reason} Bạn kiếm được $${money} qua ${jobs} đơn hàng.`;
+ $('go').textContent='Chơi lại';
+}
+function update(dt){
+ const f=(keys.up?1:0)-(keys.down?1:0),t=(keys.right?1:0)-(keys.left?1:0),c=P.car;
+ if(c){
+  c.v+=f*(f>0?320:240)*dt;c.v*=Math.pow(keys.brake?.04:.55,dt);c.v=Math.max(-140,Math.min(430,c.v));
+  c.a+=t*2.8*dt*Math.max(-1,Math.min(1,c.v/130));
+  const impact=move(c,dt);if(impact>150){c.hp-=impact/22;P.hp-=impact/60}
+  P.x=c.x;P.y=c.y;P.a=c.a;
+ }else{
+  P.a+=t*3.6*dt;
+  const sp=keys.run&&f>0?235:110,x=P.x+Math.cos(P.a)*f*sp*dt,y=P.y+Math.sin(P.a)*f*sp*dt;
+  if(!hitWall(x,P.y,8))P.x=x;if(!hitWall(P.x,y,8))P.y=y;
+ }
+ if(keys.jump&&!c&&!(P.jump>0)){P.jump=.6;P.dance=false;beep(300,.2,'sine',.08,400)}
+ if(c||f||t)P.dance=false;
+ P.jump=Math.max(0,(P.jump||0)-dt);P.wave=keys.wave&&!c?.2:0;
+ // cảnh sát
+ const cops=cars.filter(c=>c.police);
+ if(cops.length<wanted){
+  const n=traffic('#1d3557',true);if(dist(n,P)>400&&dist(n,P)<750){n.ai=false;cars.push(n)}
+ }
+ let seen=false;
+ for(const o of cars){
+  o.cool-=dt;
+  if(o===P.car)continue;
+  if(o.police&&wanted){
+   const d=dist(o,P);if(d<520)seen=true;
+   // đi từ ngã tư này sang ngã tư kế tiếp để tránh nhà
+   const near=v=>Math.max(0,Math.min(N,Math.round((v-R/2)/B)))*B+R/2;
+   if(!o.goal)o.goal={x:near(o.x),y:near(o.y)};
+   else if(dist(o,o.goal)<35){
+    const q=o.goal;
+    o.goal=[[B,0],[-B,0],[0,B],[0,-B]].map(([x,y])=>({x:q.x+x,y:q.y+y})).filter(n=>n.x>0&&n.y>0&&n.x<W&&n.y<W).sort((a,b)=>dist(a,P)-dist(b,P))[0];
+   }
+   let tx=o.goal.x,ty=o.goal.y;
+   if(d<130){tx=P.x;ty=P.y;o.goal=null}
+   const want=Math.atan2(ty-o.y,tx-o.x),diff=Math.atan2(Math.sin(want-o.a),Math.cos(want-o.a));
+   o.a+=Math.max(-4*dt,Math.min(4*dt,diff));
+   o.v+=((Math.abs(diff)>1?90:230+wanted*25)-o.v)*Math.min(1,3*dt);
+   if(move(o,dt)){o.a+=rnd(-1.5,1.5);o.goal=null}
+   if(d<(P.car?36:24)){P.hp-=(P.car?7:22)*dt;if(P.car&&o.cool<0&&Math.abs(P.car.v)>140){crime(1);o.cool=3}}
+  }else if(o.ai){
+   const ahead={x:o.x+Math.cos(o.a)*55,y:o.y+Math.sin(o.a)*55};
+   const stop=dist(ahead,P)<35||cars.some(q=>q!==o&&dist(ahead,q)<26);
+   o.v+=((stop?0:110)-o.v)*Math.min(1,4*dt);
+   o.x+=Math.cos(o.a)*o.v*dt;o.y+=Math.sin(o.a)*o.v*dt;
+   if(o.x<30||o.y<30||o.x>W-30||o.y>W-30){ // quay đầu
+    o.a+=Math.PI;const h=Math.abs(Math.cos(o.a))>.5,d=Math.sign(h?Math.cos(o.a):Math.sin(o.a));
+    if(h){o.y+=d*44;o.x=Math.max(31,Math.min(W-31,o.x))}else{o.x-=d*44;o.y=Math.max(31,Math.min(W-31,o.y))}
+   }
+  }
+  // va chạm với xe của người chơi
+  if(P.car&&dist(o,P.car)<30){
+   const a=Math.atan2(o.y-P.y,o.x-P.x),s=Math.abs(P.car.v);
+   const x=P.car.x-Math.cos(a)*4,y=P.car.y-Math.sin(a)*4;if(!hitWall(x,y,14)){P.car.x=x;P.car.y=y}
+   if(s>120){P.car.hp-=s/40;P.car.v*=.5;if(o.police&&o.cool<0){crime(1);o.cool=3}}
+  }
+ }
+ if(!wanted)cars=cars.filter(c=>!c.police||c===P.car);
+ else{calm=seen?0:calm+dt;if(calm>8){wanted=0;say('Đã thoát truy nã')}}
+ for(let i=0;i<peds.length;i++){
+  const p=peds[i];
+  if(p.down>0){p.down-=dt;if(p.down<=0)peds[i]=walker();continue}
+  p.scare=Math.max(0,(p.scare||0)-dt);p.wait=Math.max(0,(p.wait||0)-dt);p.wave=Math.max(0,(p.wave||0)-dt);
+  if(P.car&&Math.abs(P.car.v)>90&&dist(p,P)<130){ // né xe: chạy ra xa dọc vỉa hè
+   if(Math.abs(Math.cos(p.a))>.5)p.a=p.x>P.x?0:Math.PI;else p.a=p.y>P.y?Math.PI/2:-Math.PI/2;
+   p.scare=1.5;p.wait=p.wave=0;
+  }else if(!p.scare&&!p.wait){
+   if(!P.car&&dist(p,P)<70&&Math.random()<dt*.8){p.wait=p.wave=2}
+   else if(Math.random()<dt*.05)p.wait=rnd(1,4);
+  }
+  p.dance=P.dance&&!p.scare&&dist(p,P)<110;
+  const sp=p.scare?95:p.wait||p.dance?0:30;
+  p.x+=Math.cos(p.a)*sp*dt;p.y+=Math.sin(p.a)*sp*dt;
+  if(p.x<20||p.y<20||p.x>W-20||p.y>W-20)p.a+=Math.PI;
+  if(P.car&&Math.abs(P.car.v)>70&&dist(p,P)<20){p.down=6;beep(110,.25,'square',.1,-60);crime(1)}
+ }
+ if(P.car&&P.car.hp<=0){P.car.color='#444';P.car.v=0;P.car.hp=0;P.hp-=8*dt;if(msgT<=0)say('Xe hỏng! Xuống xe ngay')}
+ else if(!wanted)P.hp=Math.min(100,P.hp+2*dt);
+ if(job.carry){job.time-=dt;if(job.time<=0){say('Trễ giờ, mất đơn hàng');newJob(false)}}
+ if(dist(job,P)<55){
+  if(job.carry){const pay=150+Math.round(job.time)*5;money+=pay;jobs++;celebrate();say('Giao xong +$'+pay);newJob(false)}
+  else{say('Đã lấy hàng, giao ngay!');beep(660,.2,'triangle',.1,330);newJob(true)}
+ }
+ if(msgT>0&&(msgT-=dt)<=0)$('msg').hidden=true;
+ if(P.hp<=0)over(wanted?'Bạn đã bị bắt.':'Bạn đã bất tỉnh.');
+}
+function box(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+// Cảnh 3D: tọa độ bản đồ (x,y) thành (x,0,y)
+const gl=new THREE.WebGLRenderer({canvas:$('c3'),antialias:true});
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(65,1,2,2600);
+scene.background=new THREE.Color('#f4a58a');scene.fog=new THREE.Fog('#f4a58a',500,1800);
+scene.add(new THREE.HemisphereLight('#ffe8d6','#35405a',.75));
+const sunl=new THREE.DirectionalLight('#ffd29d',.7);sunl.position.set(-1,1.4,.6);scene.add(sunl);
+const cube=new THREE.BoxGeometry(1,1,1),mats={};
+const mat=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));
+function part(parent,w,h,d,x,y,z,c){const m=new THREE.Mesh(cube,typeof c==='string'?mat(c):c);m.scale.set(w,h,d);m.position.set(x,y,z);parent.add(m);return m}
+const still={},unit=new THREE.Object3D();
+function fixed(w,h,d,x,y,z,c){(still[c]||(still[c]=[])).push([w,h,d,x,y,z])}
+part(scene,9000,2,9000,W/2,-6,W/2,'#1c6e8c');
+part(scene,W,4,W,W/2,-2,W/2,'#3d4451');
+for(let i=0;i<=N;i++){const l=i*B+R/2;
+ for(let p=R;p<W-R;p+=40)if((p%B)>R){fixed(20,.4,2,p,.2,l,'#e9c46a');fixed(2,.4,20,l,.2,p,'#e9c46a')}}
+const trunk=new THREE.CylinderGeometry(3,4,20,6),leaf=new THREE.ConeGeometry(18,42,7);
+for(const b of blocks){
+ fixed(b.s,1.5,b.s,b.x+b.s/2,.75,b.y+b.s/2,b.park?'#4f8a5b':'#b8b2a6');
+ if(b.park)for(let i=0;i<9;i++){const x=b.x+50+(i%3)*80,z=b.y+50+(i/3|0)*80;
+  const t=new THREE.Mesh(trunk,mat('#6b4a32'));t.position.set(x,10,z);const l=new THREE.Mesh(leaf,mat('#2f6b43'));l.position.set(x,38,z);scene.add(t,l)}
+ for(const q of b.houses){
+  const h=rnd(45,170),x=q.x+q.w/2,z=q.y+q.h/2;
+  fixed(q.w,h,q.h,x,h/2,z,q.c);fixed(q.w*.6,8,q.h*.6,x,h+4,z,'#6b7280');
+  for(let y=22;y<h-8;y+=24)fixed(q.w+1,9,q.h+1,x,y,z,'#2b3a55'); // dãy cửa sổ
+ }
+}
+for(const c in still){
+ const mesh=new THREE.InstancedMesh(cube,mat(c),still[c].length);mesh.frustumCulled=false;
+ still[c].forEach(([w,h,d,x,y,z],i)=>{unit.position.set(x,y,z);unit.scale.set(w,h,d);unit.updateMatrix();mesh.setMatrixAt(i,unit.matrix)});scene.add(mesh);
+}
+function carMesh(c){
+ const m=new THREE.Group(),body=new THREE.MeshLambertMaterial({color:c.color});
+ part(m,44,9,23,0,10,0,body);part(m,22,9,21,-4,19,0,'#12202b');part(m,18,2,22,-5,24.5,0,body);
+ for(const x of[-14,14])for(const z of[-11,11])part(m,10,10,5,x,5,z,'#111111');
+ for(const z of[-7,7]){part(m,1,3,5,22.5,11,z,'#fff6a8');part(m,1,3,5,-22.5,11,z,'#cc2233')}
+ m.userData={paint:body};
+ if(c.police)m.userData.lights=[part(m,6,4,8,-5,28,-5,'#ff3333'),part(m,6,4,8,-5,28,5,'#3366ff')];
+ return m;
+}
+const ball=new THREE.SphereGeometry(1,12,10),disc=new THREE.CircleGeometry(7,16),shade=new THREE.MeshBasicMaterial({color:'#000000',transparent:true,opacity:.28,depthWrite:false});
+function orb(parent,rx,ry,rz,x,y,z,c){const m=new THREE.Mesh(ball,mat(c));m.scale.set(rx,ry,rz);m.position.set(x,y,z);parent.add(m);return m}
+function joint(parent,x,y,z){const j=new THREE.Group();j.position.set(x,y,z);parent.add(j);return j}
+function personMesh(c,isHero){
+ const m=new THREE.Group(),body=joint(m,0,0,0),torso=joint(body,0,11,0);
+ const skin=pick(['#f1c27d','#d9a066','#a86b43','#8d5524']),hair=pick(['#1c1410','#3b2417','#7a4a21','#b5651d','#d6d3d1']),pants=pick(['#26334d','#3f3f46','#5b4636','#1d4e89']);
+ const shadow=new THREE.Mesh(disc,shade);shadow.rotation.x=-Math.PI/2;shadow.position.y=1.8;m.add(shadow);
+ // tay chân hai đốt: hông và gối, vai và khuỷu
+ const limb=(parent,y,z,w,up,low,end)=>{
+  const top=joint(parent,0,y,z);part(top,w,5.5,w,0,-2.75,0,up);
+  const bend=joint(top,0,-5.5,0);part(bend,w*.85,5,w*.85,0,-2.5,0,low);end(bend);
+  return {top,bend};
+ };
+ const legs=[-2.4,2.4].map(z=>limb(body,11,z,3.6,pants,pants,j=>part(j,5.6,2.4,3.8,1,-5,0,isHero?'#ff4d6d':'#18181b')));
+ orb(torso,3.8,6.4,5.4,0,5.6,0,c);part(torso,6.4,1.8,9,0,.6,0,'#18181b');
+ const head=joint(torso,0,11.5,0);
+ orb(head,4.4,4.6,4.2,0,3.6,0,skin);orb(head,4.6,2.8,4.5,-.7,6.3,0,hair);
+ const eyes=[-1.6,1.6].map(z=>orb(head,.5,.75,.6,4.2,4,z,'#111111'));
+ const mouth=part(head,.5,.6,2,4.1,1.8,0,'#7f1d1d');
+ if(isHero){part(head,5,1.2,6.5,3.2,6.6,0,'#ff4d6d');part(torso,3.5,7.5,7,-4.6,6,0,'#ffb627')} // mũ và ba lô
+ else if(Math.random()<.45)orb(head,2.6,4.6,4,-3,3,0,hair); // tóc dài
+ const arms=[-6.2,6.2].map(z=>limb(torso,9.5,z,2.8,c,skin,j=>orb(j,1.6,1.7,1.6,0,-5.6,0,skin)));
+ m.userData={body,torso,head,eyes,mouth,shadow,legs,arms,x:null,z:0,phase:rnd(0,6),amp:0,run:0,seed:rnd(0,100)};return m;
+}
+const mix=(a,b,t)=>a+(b-a)*t;
+function animate(m,o,now,dt){
+ const u=m.userData,moved=u.x===null?0:Math.hypot(o.x-u.x,o.y-u.z);u.x=o.x;u.z=o.y;
+ const speed=dt>0?Math.min(260,moved/dt):0,k=Math.min(1,dt*10);
+ u.amp=mix(u.amp,speed>5?1:0,k);
+ u.run=mix(u.run,Math.max(0,Math.min(1,(speed-60)/90)),k);
+ if(moved<30)u.phase+=moved*mix(.2,.12,u.run);
+ const t=now/1000+(o.dance?0:u.seed),A=u.amp,run=u.run,s=Math.sin(u.phase),air=o.jump>0?Math.sin((1-o.jump/.6)*Math.PI):0;
+ const idle=t%11;u.rest=A<.1&&idle<1.6?Math.sin(idle/1.6*Math.PI):0;
+ const breathe=Math.sin(t*2.4)*(1-A),waving=o.wave>0&&A<.3,scared=o.scare>0;
+ u.legs.forEach((l,i)=>{
+  const side=i?-1:1,swing=s*side;
+  l.top.rotation.z=swing*mix(.6,1.05,run)*A+air*(i?.9:.5);
+  l.bend.rotation.z=-Math.max(0,Math.cos(u.phase)*side)*mix(.8,1.7,run)*A-air*1.3;
+ });
+ u.arms.forEach((a,i)=>{
+  const side=i?1:-1,z=i?1:-1;
+  let sh=s*side*mix(.55,1.1,run)*A+breathe*.04,el=.15+run*1.3*A,out=-z*(.1+breathe*.03);
+  if(air){sh=mix(sh,2.4,air);el=mix(el,.4,air)}
+  if(scared){sh=2.7+Math.sin(t*18+i*3)*.35;el=.5;out=-z*.35}
+  if(waving&&i){sh=.2;out=-2.5+Math.sin(t*11)*.35;el=.3}
+  if(o.dance){const b=Math.sin(t*8+(i?Math.PI:0));sh=1.5+b*1.1;el=1+b*.6;out=-z*(.7+Math.sin(t*4)*.3)}
+  else if(u.rest>0&&!scared&&!waving){sh=3*u.rest;el=.3;out=-z*.4*u.rest} // vươn vai
+  a.top.rotation.set(out,0,sh);a.bend.rotation.z=el;
+ });
+ u.body.position.y=Math.abs(Math.cos(u.phase))*A*mix(1,2.4,run)+air*18;
+ u.torso.rotation.set(0,s*.14*A,-(run*.32*A)-A*.04);
+ u.torso.scale.y=1+breathe*.018;
+ m.rotation.x=0;
+ // đứng yên thì ngó quanh, thỉnh thoảng chớp mắt
+ const look=A<.3&&!waving?Math.sin(t*.7)*Math.max(0,Math.sin(t*.23))*1.1:0;
+ u.head.rotation.set(0,mix(u.head.rotation.y,look,k)||0,run*.22*A+(waving?Math.sin(t*5)*.08:0));
+ const blink=(t%3.4)<.12?.12:scared?1.15:.75;u.eyes.forEach(e=>e.scale.y=blink);
+ u.mouth.scale.y=scared?2.4:.6;
+ u.shadow.scale.setScalar(1-air*.4);
+ if(o.dance){ // lắc hông, nhún gối, xoay người
+  const b=Math.abs(Math.sin(t*8));u.body.position.y=b*3;
+  u.torso.rotation.set(Math.sin(t*4)*.22,Math.sin(t*2)*.5,0);u.head.rotation.set(-Math.sin(t*4)*.2,0,Math.sin(t*8)*.12);
+  u.legs.forEach((l,i)=>{l.top.rotation.z=Math.max(0,Math.sin(t*4+i*Math.PI))*.7;l.bend.rotation.z=-l.top.rotation.z*1.4});u.mouth.scale.y=1.8;
+ }
+}
+const carMap=new Map(),pedMap=new Map(),hero=personMesh('#2ec4b6',true);scene.add(hero);
+function sync(map,list,make){
+ for(const o of list){if(!map.has(o)){const m=make(o);scene.add(m);map.set(o,m)}
+  const m=map.get(o);m.position.set(o.x,0,o.y);m.rotation.y=-o.a}
+ if(map.size>list.length){const keep=new Set(list);for(const[o,m]of map)if(!keep.has(o)){scene.remove(m);if(m.userData.paint)m.userData.paint.dispose();map.delete(o)}}
+}
+const beacon=new THREE.Mesh(new THREE.CylinderGeometry(34,34,260,24,1,true),new THREE.MeshBasicMaterial({color:'#ffb627',transparent:true,opacity:.35,side:THREE.DoubleSide,depthWrite:false}));
+scene.add(beacon);
+const clouds=Array.from({length:22},()=>{const c=new THREE.Group();for(let i=0;i<4;i++)orb(c,rnd(35,60),rnd(14,24),rnd(30,50),i*45-70,rnd(-6,6),rnd(-15,15),'#ffe4d6');c.position.set(rnd(0,W),rnd(320,460),rnd(0,W));scene.add(c);return c});
+const birds=Array.from({length:9},(_,i)=>{const b=new THREE.Group(),w=[-1,1].map(z=>{const j=joint(b,0,0,0);part(j,4,.8,11,0,0,z*5.5,'#2b2d42');return j});scene.add(b);return{b,w,i}});
+const bits=Array.from({length:160},()=>{const m=part(scene,1,1,1,0,-50,0,'#d6cfc2');m.visible=false;return{m,life:0,vx:0,vy:0,vz:0,g:0,size:1}});
+let bit=0,lastStep=0,dustT=0;
+function spawn(x,y,z,color,size,life,vx,vy,vz,g){
+ const q=bits[bit++%bits.length];q.m.visible=true;q.m.material=mat(color);q.m.position.set(x,y,z);Object.assign(q,{size,life,max:life,vx,vy,vz,g});
+}
+function effects(now,dt){
+ for(const c of clouds){c.position.x+=dt*9;if(c.position.x>W+300)c.position.x=-300}
+ for(const{b,w,i}of birds){const a=now/5000+i*.7,r=190+i*14;
+  b.position.set(P.x+Math.cos(a)*r,205+Math.sin(a*3+i)*18,P.y+Math.sin(a)*r);b.rotation.y=-a-Math.PI/2;
+  w[0].rotation.x=Math.sin(now/110+i)*.7;w[1].rotation.x=-w[0].rotation.x}
+ const u=hero.userData,step=Math.floor(u.phase/Math.PI);
+ if(!P.car&&u.amp>.5&&step!==lastStep){lastStep=step;beep(90+rnd(0,30),.05,'triangle',.05)}
+ dustT-=dt;
+ const fast=P.car?Math.abs(P.car.v)>200:u.run>.5;
+ if(fast&&dustT<0&&dt>0){dustT=.05;const bk=P.car?24:5;spawn(P.x-Math.cos(P.a)*bk+rnd(-5,5),3,P.y-Math.sin(P.a)*bk+rnd(-5,5),'#d6cfc2',P.car?5:3,.5,rnd(-8,8),12,rnd(-8,8),0)}
+ if(party){party=0;for(let i=0;i<110;i++)spawn(P.x,25,P.y,pick(['#ff4d6d','#ffb627','#2ec4b6','#9b5de5']),3,rnd(1,1.8),rnd(-60,60),rnd(50,130),rnd(-60,60),150)}
+ for(const q of bits){if(q.life<=0)continue;q.life-=dt;q.vy-=q.g*dt;q.m.position.x+=q.vx*dt;q.m.position.y=Math.max(2,q.m.position.y+q.vy*dt);q.m.position.z+=q.vz*dt;
+  q.m.rotation.x+=dt*6;q.m.scale.setScalar(Math.max(.01,q.size*q.life/q.max));q.m.visible=q.life>0}
+}
+let camA=0,sw=0,sh=0,prev=0;
+function draw(now){
+ const d=Math.min(1.5,devicePixelRatio||1),w=cv.clientWidth,h=cv.clientHeight;
+ if(sw!==w||sh!==h){sw=w;sh=h;cv.width=Math.round(w*d);cv.height=Math.round(h*d);gl.setPixelRatio(d);gl.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+ sync(carMap,cars,carMesh);sync(pedMap,peds,p=>personMesh(p.c));
+ for(const[c,m]of carMap){m.userData.paint.color.set(c.color);const l=m.userData.lights;if(l){const f=(now/200|0)%2;l[0].visible=!wanted||!!f;l[1].visible=!wanted||!f}}
+ const step=running?Math.min(.05,(now-prev)/1000):0;prev=now;
+ for(const[c,m]of carMap)m.visible=Math.abs(c.x-P.x)+Math.abs(c.y-P.y)<1300;
+ for(const[p,m]of pedMap){
+  m.visible=Math.abs(p.x-P.x)+Math.abs(p.y-P.y)<520;if(!m.visible){m.userData.x=null;continue}
+  if(running)animate(m,p,now,step);
+  const down=p.down>0,u=m.userData;m.rotation.order='YXZ';m.rotation.z=down?Math.PI/2:0;m.position.y=down?5:0;u.shadow.visible=!down;
+  if(down){u.body.position.y=0;u.torso.rotation.set(0,0,0);u.head.rotation.set(0,.6,0);u.eyes.forEach(e=>e.scale.y=.12);
+   u.arms.forEach((a,i)=>{a.top.rotation.set(i?-1.3:1.3,0,.4);a.bend.rotation.z=.6});
+   u.legs.forEach((l,i)=>{l.top.rotation.z=i?.5:-.2;l.bend.rotation.z=-.6})}
+ }
+ hero.visible=!P.car;hero.position.set(P.x,0,P.y);hero.rotation.y=-P.a;if(running)animate(hero,P,now,step);
+ effects(now,step);hint();beacon.rotation.y=now/900;beacon.scale.x=beacon.scale.z=1+Math.sin(now/220)*.1;
+ beacon.position.set(job.x,130,job.y);beacon.material.color.set(job.carry?'#ff4d6d':'#ffb627');
+ // camera bám sau, tự kéo gần khi vướng nhà
+ camA+=Math.atan2(Math.sin(P.a-camA),Math.cos(P.a-camA))*.1;
+ const far=P.car?135:90;let back=0;
+ while(back<far&&!hitWall(P.x-Math.cos(camA)*(back+6),P.y-Math.sin(camA)*(back+6),5))back+=6;
+ cam.position.set(P.x-Math.cos(camA)*back,(P.car?62:48)+(far-back)*.5,P.y-Math.sin(camA)*back);
+ cam.lookAt(P.x+Math.cos(camA)*60,14,P.y+Math.sin(camA)*60);
+ gl.render(scene,cam);
+ g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+ // mũi tên chỉ đường
+ const a=Math.atan2(job.y-P.y,job.x-P.x)-camA-Math.PI/2;
+ if(dist(job,P)>150){g.save();g.translate(w/2,h*.2);g.rotate(a);g.fillStyle=job.carry?'#ff4d6d':'#ffb627';g.strokeStyle='#12202b';g.lineWidth=3;g.beginPath();g.moveTo(24,0);g.lineTo(-14,-17);g.lineTo(-6,0);g.lineTo(-14,17);g.closePath();g.stroke();g.fill();g.restore()}
+ // bản đồ nhỏ
+ const m=Math.min(130,w*.28),k=m/W,mx=w-m-10,my=62;
+ box(mx,my,m,m,'#12202bdd');
+ for(let i=0;i<=N;i++){const l=(i*B+R/2)*k;box(mx,my+l-1,m,2,'#667');box(mx+l-1,my,2,m,'#667')}
+ for(const c of cars)if(c.police)dot(mx+c.x*k,my+c.y*k,3,'#4895ef');
+ dot(mx+job.x*k,my+job.y*k,4,job.carry?'#ff4d6d':'#ffb627');dot(mx+P.x*k,my+P.y*k,3.5,'#fff');
+ $('stat').innerHTML=`<b>$${money}</b><br>Máu ${Math.max(0,Math.ceil(P.hp))}${P.car?' · Xe '+Math.ceil(Math.max(0,P.car.hp))+'<br>'+Math.round(Math.abs(P.car.v)/3)+' km/h':''}<br><span style="color:var(--sun)">${'★'.repeat(wanted)}${'☆'.repeat(5-wanted)}</span>`;
+ $('job').textContent=job.carry?`Giao hàng đến cột sáng đỏ: ${Math.ceil(job.time)} giây`:'Lấy hàng tại cột sáng vàng';
+}
+function loop(now){
+ const dt=Math.min(.033,(now-last)/1000||0);last=now;
+ requestAnimationFrame(loop);if(running)update(dt);draw(now);
+}
+const map={KeyW:'up',ArrowUp:'up',KeyS:'down',ArrowDown:'down',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',Space:'brake',KeyE:'use',ShiftLeft:'run',ShiftRight:'run',KeyJ:'jump',KeyV:'wave',KeyB:'dance'};
+addEventListener('keydown',e=>{const k=map[e.code];if(!k||!running)return;e.preventDefault();if(k==='use'){if(!e.repeat)use()}else if(k==='dance'){if(!e.repeat&&!P.car)P.dance=!P.dance}else keys[k]=true});
+addEventListener('keyup',e=>{if(map[e.code])keys[map[e.code]]=false});
+addEventListener('blur',()=>keys={});
+for(const b of document.querySelectorAll('[data-k]')){
+ const k=b.dataset.k,off=()=>keys[k]=false;
+ b.onpointerdown=e=>{e.preventDefault();if(!running)return;if(k==='use')use();else if(k==='dance'){if(!P.car)P.dance=!P.dance}else keys[k]=true};
+ b.onpointerup=b.onpointercancel=b.onpointerleave=off;
+}
+$('helpBtn').onclick=$('close').onclick=()=>{toggleHelp();document.activeElement.blur()};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'Âm: tắt':'Âm: bật';$('mute').blur()};
+addEventListener('keydown',e=>{if($('start').hidden&&(e.code==='KeyH'||(e.code==='Escape'&&!$('help').hidden)))toggleHelp()});
+$('go').onclick=()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}reset();camA=P.a;keys={};$('start').hidden=true;$('go').blur();running=true};
+reset();camA=P.a;requestAnimationFrame(loop);
+</script>
